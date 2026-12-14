@@ -1,0 +1,82 @@
+<!doctype html>
+<html lang="de"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>JARVIS Holo</title>
+<style>
+html,body{margin:0;height:100%;overflow:hidden;background:#01040a;color:#fff;font:18px/1.4 -apple-system,sans-serif}
+video,canvas{position:fixed;inset:0;width:100%;height:100%}video{object-fit:cover;transform:scaleX(-1)}canvas{z-index:5;pointer-events:none}
+button,textarea{font:inherit;color:#fff;background:rgba(2,30,70,.9);border:2px solid #4fe3ff;border-radius:14px;padding:12px}
+.w{position:fixed;width:72%;max-width:340px;background:rgba(2,14,34,.88);border:2px solid #4fe3ff;border-radius:16px;box-shadow:0 0 22px rgba(79,227,255,.6);padding:12px;box-sizing:border-box;touch-action:none;z-index:2}
+.w b{display:block;color:#4fe3ff}.w textarea{width:100%;box-sizing:border-box}.w button{padding:8px 10px;margin:4px 4px 0 0}
+#status{position:fixed;top:calc(env(safe-area-inset-top) + 8px);left:8px;right:8px;text-align:center;background:rgba(0,0,0,.6);border-radius:12px;padding:8px;z-index:3}
+#start{position:fixed;inset:0;z-index:9;display:flex;flex-direction:column;justify-content:center;align-items:center;gap:16px;padding:24px;text-align:center;background:#01040a}
+</style></head><body>
+<video id="v" playsinline muted autoplay></video><canvas id="c"></canvas>
+<div id="status">Bereit</div>
+<div id="start"><h1>J.A.R.V.I.S.</h1>
+<p>Handy aufstellen, Hand zeigen. Daumen und Zeigefinger zusammendrücken = greifen. Loslassen = ablegen.</p>
+<button id="go">JARVIS starten</button></div>
+<script type="module">
+const $=id=>document.getElementById(id),say=t=>$('status').textContent=t;
+let ac;
+function beep(f,d=.3){const o=ac.createOscillator(),g=ac.createGain(),t=ac.currentTime;o.frequency.value=f;g.gain.setValueAtTime(.2,t);g.gain.exponentialRampToValueAtTime(.001,t+d);o.connect(g).connect(ac.destination);o.start(t);o.stop(t+d)}
+function music(){let n=0;setInterval(()=>{if(!speechSynthesis.speaking)[220,330,440].forEach((f,i)=>setTimeout(()=>beep(f*[1,.8,.9][n%3],3),i*200));n++},5000)}
+function speak(t){speechSynthesis.cancel();const u=new SpeechSynthesisUtterance(t);u.lang='de-DE';u.pitch=.8;u.rate=.98;const v=speechSynthesis.getVoices().filter(v=>v.lang.startsWith('de'));u.voice=v.find(v=>/Markus|Martin|Yannick/.test(v.name))||v[0]||null;speechSynthesis.speak(u)}
+
+const mails=[['Anna','Treffen morgen','Passt dir 15 Uhr?'],['Stark Labor','Statusbericht','Der Reaktor läuft stabil.'],['Max','Wochenende','Hast du Samstag Zeit?']];
+let next=0,z=2;
+function mail(){
+ if(next>=mails.length)return;
+ const [von,betreff,text]=mails[next],i=next++,w=document.createElement('div');
+ w.className='w';w.style.left=6+i*7+'%';w.style.top=90+i*120+'px';
+ w.innerHTML=`<b>Beispiel-Mail von ${von}</b><strong>${betreff}</strong><div>${text}</div><textarea hidden rows="3" placeholder="Antwort (nur Test, wird nicht gesendet)"></textarea><button data-a="read">Vorlesen</button><button data-a="edit">Bearbeiten</button><button data-a="done">Erledigt</button>`;
+ w.onclick=e=>{const a=e.target.dataset.a;if(a=='read')speak(`Mail von ${von}. ${betreff}. ${text}`);if(a=='edit'){const t=w.querySelector('textarea');t.hidden=!t.hidden;if(!t.hidden)t.focus()}if(a=='done'){w.remove();beep(500)}};
+ let d;
+ w.onpointerdown=e=>{if(e.target.matches('button,textarea'))return;d=[e.clientX-w.offsetLeft,e.clientY-w.offsetTop];w.setPointerCapture(e.pointerId);w.style.zIndex=z=Math.min(z+1,4)};
+ w.onpointermove=e=>{if(d)move(w,e.clientX-d[0],e.clientY-d[1])};
+ w.onpointerup=w.onpointercancel=()=>d=null;
+ document.body.append(w);beep(988);speak('Sie haben eine neue Nachricht von '+von+'.');
+}
+const move=(w,x,y)=>{w.style.left=x+'px';w.style.top=y+'px'};
+
+const v=$('v'),c=$('c'),x=c.getContext('2d');
+const links=[[0,1,2,3,4],[0,5,6,7,8],[5,9,10,11,12],[9,13,14,15,16],[13,17,18,19,20],[0,17]];
+const hands=[{},{}];
+function frame(model){
+ c.width=innerWidth;c.height=innerHeight;
+ const res=model.detectForVideo(v,performance.now()).landmarks;
+ const k=Math.max(c.width/v.videoWidth,c.height/v.videoHeight);
+ hands.forEach((h,i)=>{
+  const lm=res[i];if(!lm){h.win=null;h.pinch=false;return}
+  const p=lm.map(q=>[c.width/2+(.5-q.x)*v.videoWidth*k,c.height/2+(q.y-.5)*v.videoHeight*k]);
+  const dist=(a,b)=>Math.hypot(p[a][0]-p[b][0],p[a][1]-p[b][1]);
+  const was=h.pinch;h.pinch=dist(4,8)<dist(0,9)*(was?.45:.3);
+  const mx=(p[4][0]+p[8][0])/2,my=(p[4][1]+p[8][1])/2;
+  if(h.pinch&&!was){const el=document.elementFromPoint(mx,my);
+   if(el?.matches('button'))el.click();else{const w=el?.closest('.w');if(w){h.win=w;h.off=[mx-w.offsetLeft,my-w.offsetTop];beep(700,.1)}}}
+  if(!h.pinch)h.win=null;
+  if(h.win)move(h.win,mx-h.off[0],my-h.off[1]);
+  x.strokeStyle=x.fillStyle=h.pinch?'#7dff9b':'#4fe3ff';x.lineWidth=2;x.shadowColor=x.fillStyle;x.shadowBlur=10;
+  links.forEach(l=>{x.beginPath();l.forEach((n,j)=>j?x.lineTo(...p[n]):x.moveTo(...p[n]));x.stroke()});
+  p.forEach(q=>{x.beginPath();x.arc(q[0],q[1],5,0,7);x.fill()});
+ });
+}
+
+$('go').onclick=async()=>{
+ try{if(navigator.audioSession)navigator.audioSession.type='playback'}catch(e){}
+ ac=new(window.AudioContext||window.webkitAudioContext)();ac.resume();beep(660);
+ speak('JARVIS ist online. Wie kann ich Ihnen behilflich sein?');
+ $('start').remove();music();say('Kamera startet …');
+ try{v.srcObject=await navigator.mediaDevices.getUserMedia({video:{facingMode:'user'}});await v.play()}
+ catch(e){return say('Kamera nicht verfügbar: '+e.name+'. In Safari öffnen und Kamera erlauben.')}
+ setTimeout(mail,4000);setTimeout(mail,14000);setTimeout(mail,26000);
+ say('Handerkennung lädt …');
+ try{
+  const base='https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14';
+  const {FilesetResolver,HandLandmarker}=await import(base+'/vision_bundle.mjs');
+  const model=await HandLandmarker.createFromOptions(await FilesetResolver.forVisionTasks(base+'/wasm'),{baseOptions:{modelAssetPath:'https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task'},runningMode:'VIDEO',numHands:2});
+  say('Hand zeigen und zum Greifen kneifen');
+  const loop=()=>{if(v.readyState>1)frame(model);requestAnimationFrame(loop)};loop();
+ }catch(e){say('Handerkennung nicht geladen: '+e.message+'. Fenster mit dem Finger ziehen.')}
+};
+</script></body></html>
